@@ -10,10 +10,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy and install Python dependencies
 # Copy and install Python dependencies
-COPY requirements.txt .
+COPY requirements.txt constraints.txt ./
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
+# --no-deps: mediapipe declares numpy<2, but the app runs on numpy 2 + OpenCV 5.
+# 0.10.21 gives the same face boxes, mouth readings and crop plans as 0.10.14
+# there. Releases from 0.10.30 drop mp.solutions, which main.py and
+# speaker_reframe.py use. Its runtime dependencies are in requirements.txt.
+RUN pip install --no-cache-dir --no-deps mediapipe==0.10.21
 
 # bgutil POT HTTP server — pull the official prebuilt image instead of
 # building from source. Image ships /app/{build,node_modules} ready to run
@@ -135,6 +140,11 @@ RUN chown -R appuser:appuser /app /tmp/Ultralytics /opt/venv /opt/bgutil \
 
 # Switch to non-root user
 USER appuser
+
+# Fail the build, not a customer's clip, if face tracking cannot run.
+RUN python -c "import numpy as np, mediapipe as mp; f = np.zeros((240, 320, 3), np.uint8); \
+mp.solutions.face_detection.FaceDetection(model_selection=1).process(f); \
+mp.solutions.face_mesh.FaceMesh(static_image_mode=True).process(f); print('face tracking ok', mp.__version__)"
 
 # Pre-download YOLO model on build (now running as appuser)
 RUN python -c "from ultralytics import YOLO; YOLO('yolov8n.pt')"
